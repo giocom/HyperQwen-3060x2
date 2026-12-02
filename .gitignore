@@ -13,3 +13,5 @@ venv
 models
 api_key.txt
 bench/results/
+
+eval_results/
