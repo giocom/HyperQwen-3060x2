@@ -66,13 +66,17 @@ ALL_TASKS = ["humaneval", "gsm8k", "mmlu_pro", "kmmlu", "ifeval", "gpqa", "math5
 
 
 def call_llm(api_url: str, api_key: str, model: str, prompt: str,
-             max_tokens: int = 2048, temp: float = 0.0, timeout: int = 300):
-    body = json.dumps({
+             max_tokens: int = 8192, temp: float = 0.0, timeout: int = 300,
+             enable_thinking=None):
+    payload = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "max_tokens": max_tokens,
         "temperature": temp,
-    }).encode()
+    }
+    if enable_thinking is not None:
+        payload["chat_template_kwargs"] = {"enable_thinking": enable_thinking}
+    body = json.dumps(payload).encode()
     headers = {"Content-Type": "application/json"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
@@ -231,7 +235,7 @@ def eval_humaneval(cfg, limit):
     items = [ds[i] for i in range(len(ds) if limit <= 0 else min(limit, len(ds)))]
     def one(row):
         prompt = f"Complete the following Python function. Return ONLY valid Python code inside a ```python``` block.\n\n```python\n{row['prompt']}\n```"
-        out, _, _ = call_llm(cfg.api_url, cfg.api_key, cfg.model, prompt, max_tokens=2048, temp=0.0)
+        out, _, _ = call_llm(cfg.api_url, cfg.api_key, cfg.model, prompt, max_tokens=8192, temp=0.0)
         return run_humaneval_check(row["prompt"], out, row["test"], row["entry_point"])
     return run_parallel("HumanEval", items, one, cfg.concurrency)
 
@@ -245,7 +249,7 @@ def eval_gsm8k(cfg, limit):
     def one(row):
         gold = extract_gsm8k(row["answer"])
         prompt = f"Solve the following math problem step by step and put your final numerical answer inside \\boxed{{}}.\n\nQuestion: {row['question']}"
-        out, _, _ = call_llm(cfg.api_url, cfg.api_key, cfg.model, prompt, max_tokens=2048, temp=0.0)
+        out, _, _ = call_llm(cfg.api_url, cfg.api_key, cfg.model, prompt, max_tokens=8192, temp=0.0)
         return extract_gsm8k(out) == gold
     return run_parallel("GSM8K", items, one, cfg.concurrency)
 
@@ -273,7 +277,7 @@ def eval_mmlu_pro(cfg, limit):
     def one(row):
         opts = "\n".join(f"{letters[j]}. {o}" for j, o in enumerate(row["options"]))
         prompt = f"Answer the following multiple-choice question. Explain briefly and put ONLY the final option letter inside \\boxed{{}}.\n\nQuestion: {row['question']}\n\n{opts}"
-        out, _, _ = call_llm(cfg.api_url, cfg.api_key, cfg.model, prompt, max_tokens=2048, temp=0.0)
+        out, _, _ = call_llm(cfg.api_url, cfg.api_key, cfg.model, prompt, max_tokens=8192, temp=0.0)
         return extract_choice(out, letters[:len(row["options"])]) == row["answer"].strip().upper()
     return run_parallel("MMLU-Pro", items, one, cfg.concurrency)
 
@@ -297,7 +301,7 @@ def eval_kmmlu(cfg, limit):
     def one(row):
         opts = f"A. {row['A']}\nB. {row['B']}\nC. {row['C']}\nD. {row['D']}"
         prompt = f"다음 객관식 문제를 풀고, 최종 정답 알파벳(A, B, C, D 중 하나)을 반드시 \\boxed{{}} 안에 적어주세요.\n\n질문: {row['question']}\n\n{opts}"
-        out, _, _ = call_llm(cfg.api_url, cfg.api_key, cfg.model, prompt, max_tokens=2048, temp=0.0)
+        out, _, _ = call_llm(cfg.api_url, cfg.api_key, cfg.model, prompt, max_tokens=8192, temp=0.0)
         ans = row["answer"]
         gold = letters[ans - 1] if isinstance(ans, int) else str(ans).strip().upper()
         return extract_choice(out, letters) == gold
@@ -318,7 +322,7 @@ def eval_ifeval(cfg, limit, out_dir):
         "--model_args", model_args,
         "--tasks", "ifeval",
         "--apply_chat_template",
-        "--gen_kwargs", "max_gen_toks=2048,temperature=0.0",
+        "--gen_kwargs", "max_gen_toks=8192,temperature=0.0",
         "--output_path", ifeval_dir,
     ]
     if limit > 0:
@@ -409,7 +413,7 @@ def eval_niah(cfg, lengths, depths):
                 "for Project Basalt-Ampere. Reply with ONLY the exact passcode.\n\n"
                 + doc + "\n\nWhat is the exact secret verification passcode for Project Basalt-Ampere?"
             )
-            out, usage, dt = call_llm(cfg.api_url, cfg.api_key, cfg.model, prompt, max_tokens=128, temp=0.0, timeout=600)
+            out, usage, dt = call_llm(cfg.api_url, cfg.api_key, cfg.model, prompt, max_tokens=128, temp=0.0, timeout=600, enable_thinking=False)
             ok = secret in out
             if ok:
                 passed += 1
